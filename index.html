@@ -326,14 +326,21 @@ button.list-row { cursor: pointer; }
 /* ---------- 图片网格 ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-3); }
 .img-cell {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--fill-2);
-  aspect-ratio: 3 / 4;
+  background: var(--bg-cell);
   cursor: pointer;
+  border: 0.5px solid var(--separator);
 }
-.img-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img-figure {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  background: var(--fill-2);
+  overflow: hidden;
+}
+.img-figure img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .img-cell .idx {
   position: absolute; top: 8px; left: 8px;
   background: rgba(0,0,0,.5); color: #fff;
@@ -352,6 +359,17 @@ button.list-row { cursor: pointer; }
   border: 0; cursor: pointer;
 }
 .img-cell:hover .dl { opacity: 1; }
+.img-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-caption-1);
+  color: var(--label-2);
+}
+.img-meta .img-dims { font-variant-numeric: tabular-nums; }
+.img-meta .img-size { color: var(--accent-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- Lightbox ---------- */
 .lightbox {
@@ -478,6 +496,7 @@ button.list-row { cursor: pointer; }
   <div class="lb-close" id="lbClose">&times;</div>
   <img id="lbImg" src="" alt="" />
   <div class="lb-bar">
+    <span id="lbInfo" style="font-size:13px; opacity:.85; font-variant-numeric:tabular-nums;"></span>
     <button class="btn btn--prominent btn--small" id="lbDownload">下载原图</button>
     <span style="opacity:.7; font-size:12px;">点击图片或右上角关闭</span>
   </div>
@@ -565,6 +584,9 @@ function renderResult() {
   state.images.forEach((img, i) => {
     const cell = document.createElement("div");
     cell.className = "img-cell";
+
+    const figure = document.createElement("div");
+    figure.className = "img-figure";
     const el = document.createElement("img");
     // 预览直接走本地代理加载原图，绕开小红书 CDN 防盗链
     el.src = proxyUrl(img.originUrl);
@@ -578,15 +600,31 @@ function renderResult() {
       const live = document.createElement("span");
       live.className = "live-tag";
       live.textContent = "实况";
-      cell.appendChild(live);
+      figure.appendChild(live);
     }
 
     const dl = document.createElement("button");
-    dl.className = "dl"; dl.textContent = "保存原图";
+    dl.className = "dl"; dl.textContent = "保存";
     dl.addEventListener("click", (e) => { e.stopPropagation(); downloadSingle(i); });
 
-    cell.appendChild(el); cell.appendChild(idx); cell.appendChild(dl);
-    cell.addEventListener("click", () => openLightbox(i));
+    figure.appendChild(el); figure.appendChild(idx); figure.appendChild(dl);
+    figure.addEventListener("click", () => openLightbox(i));
+
+    // 元信息条：分辨率 + 文件大小
+    const meta = document.createElement("div");
+    meta.className = "img-meta";
+    const dims = document.createElement("span");
+    dims.className = "img-dims";
+    dims.textContent = (img.width && img.height) ? (img.width + "×" + img.height) : "";
+    const size = document.createElement("span");
+    size.className = "img-size";
+    size.textContent = formatBytes(img.bytes);
+
+    meta.appendChild(dims);
+    meta.appendChild(size);
+
+    cell.appendChild(figure);
+    cell.appendChild(meta);
     grid.appendChild(cell);
   });
 }
@@ -619,6 +657,9 @@ function openLightbox(i) {
   const img = state.images[i];
   $("#lbImg").src = proxyUrl(img.originUrl);
   $("#lbDownload").onclick = () => downloadSingle(i);
+  const dims = (img.width && img.height) ? (img.width + "×" + img.height) : "";
+  const size = formatBytes(img.bytes);
+  $("#lbInfo").textContent = [dims, size].filter(Boolean).join(" · ");
   $("#lightbox").classList.add("show");
 }
 function closeLightbox() { $("#lightbox").classList.remove("show"); }
@@ -674,6 +715,13 @@ function renderHistory(list) {
     row.addEventListener("click", () => recallNote(rec.noteId));
     el.appendChild(row);
   });
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+  return (bytes / 1024 / 1024).toFixed(2) + " MB";
 }
 
 function formatTime(ts) {

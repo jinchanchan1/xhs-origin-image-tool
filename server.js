@@ -237,6 +237,24 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // 4.5 探测每张原图的真实字节大小（GET 请求取 Content-Length，HEAD 不可靠）
+      // 串行探测，避免并发触发 CDN 风控
+      for (const img of parsed2.images) {
+        try {
+          const r = await request(img.originUrl, {
+            ua: MOBILE_UA,
+            accept: "image/*",
+            referer: "https://www.xiaohongshu.com/",
+            timeout: 20000,
+          });
+          const len = parseInt(r.headers["content-length"] || "0", 10);
+          // content-length 可能缺失，用 body 实际长度兜底
+          img.bytes = len > 0 ? len : (r.body ? r.body.length : 0);
+        } catch (e) {
+          img.bytes = 0;
+        }
+      }
+
       // 5. 保存历史记录（仅保存元信息，图片数据重新解析时再取）
       addHistoryRecord({
         noteId,
