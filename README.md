@@ -88,7 +88,7 @@ docker compose up -d
 
 Windows 免安装，单文件已内嵌网页。
 
-1. 下载 `xhs-tool.exe`
+1. 下载 `xhs-tool-v1.0.0.exe`（文件名带版本号）
 2. 双击运行
 3. 浏览器访问 `http://127.0.0.1:7777`
 
@@ -167,7 +167,7 @@ https://ci.xiaohongshu.com/{fileId}?imageView2/2/w/0/format/png
 
 ```bash
 npm install -g pkg
-pkg server.js --targets node18-win-x64 --output xhs-tool.exe
+pkg server.js --targets node18-win-x64 --output xhs-tool-v1.0.0.exe
 ```
 
 > 打包前生成 `inline-html.js`：
