@@ -105,6 +105,7 @@ body {
   background: var(--bg-grouped);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
 }
 
 /* ---------- 文字样式 ---------- */
@@ -253,6 +254,7 @@ body {
 /* ---------- 文本域 ---------- */
 .field {
   width: 100%;
+  max-width: 100%;
   min-height: 44px;
   padding: 12px var(--space-4);
   border: 0;
@@ -278,6 +280,7 @@ body {
   background: var(--bg-cell);
   border-radius: var(--radius-lg);
   overflow: hidden;
+  min-width: 0;
 }
 .list-row {
   position: relative;
@@ -335,6 +338,11 @@ button.list-row { cursor: pointer; }
   position: absolute; top: 8px; left: 8px;
   background: rgba(0,0,0,.5); color: #fff;
   font-size: 11px; padding: 2px 8px; border-radius: var(--radius-pill);
+}
+.img-cell .live-tag {
+  position: absolute; top: 8px; right: 8px;
+  background: rgba(255,149,0,.9); color: #fff;
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: var(--radius-pill);
 }
 .img-cell .dl {
   position: absolute; right: 8px; bottom: 8px;
@@ -504,6 +512,9 @@ $$(".sidebar-item").forEach((b) => b.addEventListener("click", () => switchView(
 $$(".tab").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
 
 /* ---------- 下载辅助 ---------- */
+function proxyUrl(originUrl) {
+  return "/api/image?url=" + encodeURIComponent(originUrl);
+}
 async function fetchAsBlob(url) {
   const resp = await fetch("/api/image?url=" + encodeURIComponent(url));
   if (!resp.ok) throw new Error("下载失败 " + resp.status);
@@ -555,11 +566,20 @@ function renderResult() {
     const cell = document.createElement("div");
     cell.className = "img-cell";
     const el = document.createElement("img");
-    el.src = img.thumb || img.originUrl;
+    // 预览直接走本地代理加载原图，绕开小红书 CDN 防盗链
+    el.src = proxyUrl(img.originUrl);
     el.loading = "lazy"; el.alt = "图片 " + (i + 1);
 
     const idx = document.createElement("span");
     idx.className = "idx"; idx.textContent = (i + 1);
+
+    // 动态图（实况照片）标记
+    if (img.livePhoto) {
+      const live = document.createElement("span");
+      live.className = "live-tag";
+      live.textContent = "实况";
+      cell.appendChild(live);
+    }
 
     const dl = document.createElement("button");
     dl.className = "dl"; dl.textContent = "保存原图";
@@ -597,7 +617,7 @@ async function downloadAll() {
 /* ---------- Lightbox ---------- */
 function openLightbox(i) {
   const img = state.images[i];
-  $("#lbImg").src = img.thumb || img.originUrl;
+  $("#lbImg").src = proxyUrl(img.originUrl);
   $("#lbDownload").onclick = () => downloadSingle(i);
   $("#lightbox").classList.add("show");
 }
@@ -628,7 +648,8 @@ function renderHistory(list) {
 
     const thumb = document.createElement("img");
     thumb.className = "thumb";
-    thumb.src = rec.firstThumb || "";
+    // 历史缩略图也走本地代理加载原图，避免防盗链
+    thumb.src = rec.firstOriginUrl ? proxyUrl(rec.firstOriginUrl) : (rec.firstThumb || "");
     thumb.alt = "";
     thumb.onerror = () => { thumb.style.visibility = "hidden"; };
 

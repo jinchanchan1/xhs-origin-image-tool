@@ -243,6 +243,7 @@ const server = http.createServer(async (req, res) => {
         title: parsed2.title,
         imageCount: parsed2.images.length,
         firstThumb: parsed2.images[0] ? parsed2.images[0].thumb : "",
+        firstOriginUrl: parsed2.images[0] ? parsed2.images[0].originUrl : "",
         sourceUrl: noteUrl,
         createdAt: Date.now(),
       });
@@ -369,36 +370,43 @@ function extractXsecToken(input) {
 function parseNoteData(html, noteId) {
   // 1. 用括号配平精确截取 imageList 数组
   const imageList = extractJsonArray(html, '"imageList"');
-  if (!imageList) return null;
 
   const images = [];
-  for (const it of imageList) {
-    let fileId = (it.fileId || "").replace(/\\u002F/g, "/").replace(/\\\//g, "/");
-    const w = it.width || it.masterWidth || 0;
-    const h = it.height || it.masterHeight || 0;
-    if (!fileId) continue;
+  if (imageList && Array.isArray(imageList)) {
+    for (const it of imageList) {
+      let fileId = (it.fileId || "").replace(/\\u002F/g, "/").replace(/\\\//g, "/");
+      const w = it.width || it.masterWidth || 0;
+      const h = it.height || it.masterHeight || 0;
+      const livePhoto = !!it.livePhoto;
+      if (!fileId) continue;
 
-    // 原图 URL：ci.xiaohongshu.com 独立通道，w/0 原尺寸，png 无损转出
-    const originUrl = `https://ci.xiaohongshu.com/${fileId}?imageView2/2/w/0/format/png`;
+      // 原图 URL：ci.xiaohongshu.com 独立通道，w/0 原尺寸，png 无损转出
+      const originUrl = `https://ci.xiaohongshu.com/${fileId}?imageView2/2/w/0/format/png`;
 
-    // 缩略图（网页端 1080 压缩图，用于预览）
-    let thumb = "";
-    const infoList = it.infoList || [];
-    const last = infoList[infoList.length - 1];
-    if (last && last.url) thumb = normalize(last.url);
-    if (!thumb && it.url) thumb = normalize(it.url);
+      // 缩略图（网页端 1080 压缩图，用于预览）
+      let thumb = "";
+      const infoList = it.infoList || [];
+      const last = infoList[infoList.length - 1];
+      if (last && last.url) thumb = normalize(last.url);
+      if (!thumb && it.url) thumb = normalize(it.url);
 
-    images.push({ fileId, originUrl, thumb, width: w, height: h });
+      images.push({ fileId, originUrl, thumb, width: w, height: h, livePhoto });
+    }
   }
 
   // 2. 提取 title / desc / type
   const title = extractStringField(html, "title") || "未命名笔记";
   const desc = extractStringField(html, "desc") || "";
-  const type = extractStringField(html, "type") || "normal";
+  // type：可能取到路由 type（normal/video），也可能是别的；兜底判断
+  let type = extractStringField(html, "type") || "normal";
+  if (type !== "normal" && type !== "video") type = "normal";
 
-  // 3. 视频笔记：无 imageList 时取封面
+  // 3. 视频笔记（无 imageList 或图片为空）：取封面图
   if (images.length === 0) {
-    const coverFileId = extractStringField(html, "fileId");
+    // 视频封面通常在 video.image 或 cover 字段，其 fileId 在 "cover" 附近
+    const coverFileId =
+      extractStringField(html, "fileId") ||
+      extractCoverFileId(html);
     if (coverFileId) {
       const fid = normalize(coverFileId);
       images.push({
@@ -407,11 +415,21 @@ function parseNoteData(html, noteId) {
         thumb: "",
         width: 0,
         height: 0,
+        livePhoto: false,
       });
     }
   }
 
   return { title, desc, type, noteId, images };
+}
+
+// 从 "cover":{"fileId":"..."} 结构中提取视频封面 fileId
+function extractCoverFileId(html) {
+  const idx = html.indexOf('"cover"');
+  if (idx < 0) return null;
+  const seg = html.slice(idx, idx + 300);
+  const m = seg.match(/"fileId"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  return m ? m[1] : null;
 }
 
 function normalize(s) {
