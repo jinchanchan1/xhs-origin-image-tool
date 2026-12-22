@@ -1,42 +1,54 @@
-# 小红书笔记原图解析工具
+<div align="center">
 
-提取小红书笔记中的**未压缩原图**，支持预览、一键下载、分辨率/文件大小标注、EXIF 查看与历史记录。
+# 📕 小红书原图解析
 
-小红书 App 内"长按保存"只能拿到 1080px 宽的压缩图（约 200KB），本工具走独立原图通道，获取**原分辨率无损图**（常见 2560px+，体积 3~15MB）。
+**提取未压缩原图，告别 1080 压缩失真**
 
-> ⚠️ 仅供个人保存自己有权使用的图片，请遵守平台规范与版权规定，勿用于批量抓取。
+小红书 App 内「长按保存」只能拿到 1080px 的压缩图，本工具走独立原图通道，获取**原分辨率无损图**。
 
----
+<br>
 
-## 功能特性
+[![Node](https://img.shields.io/badge/Node.js-18+-339933?style=flat-square&logo=node.js&logoColor=white)](#)
+[![Docker](https://img.shields.io/badge/Docker-支持-2496ED?style=flat-square&logo=docker&logoColor=white)](#)
+[![License](https://img.shields.io/badge/License-MIT-0071ec?style=flat-square)](#)
 
-- ✅ 提取未压缩原图（原分辨率，非 1080 压缩图）
-- ✅ 图片预览 / 单张下载 / 打包下载
-- ✅ 每张图标注**分辨率**和**文件大小**，一眼判断是否原图
-- ✅ 可折叠 **EXIF** 查看（相机、ISO、光圈、焦距、拍摄时间等）
-- ✅ 历史查询记录，随时调取重新打开
-- ✅ 移动端 / 桌面端自适应（Apple 设计风格）
+</div>
 
----
+<br>
 
-## 三种使用方式
-
-| 版本 | 适用场景 | 说明 |
-|------|---------|------|
-| **Docker 版** | NAS / OpenWrt 路由器 / 服务器 | 部署后局域网内任意设备可用，推荐长期使用 |
-| **EXE 版** | Windows 电脑，免安装 | 单文件双击即用，无需 Node.js |
-| **网页版（脚本启动）** | 有 Node.js 的电脑 | 双击 `启动.bat` 自动起服务 + 打开浏览器 |
-
-三种方式解析逻辑完全一致，历史记录各自独立存储。
+> ⚠️ **免责声明**：本项目仅供个人学习与技术研究，用于保存自己有权使用的图片。请遵守平台服务条款与著作权法，禁止用于批量抓取、商业用途或二次传播他人作品。使用者自行承担全部法律责任。
 
 ---
 
-## 方式一：Docker 版（推荐，部署到 NAS/路由器）
+## ✨ 功能特性
 
-### 构建与运行
+- 🖼️ **未压缩原图** — 原分辨率提取，非 1080 压缩图
+- 👁️ **预览 + 下载** — 单张保存、打包下载、大图预览
+- 📏 **清晰标注** — 每张图标注分辨率与文件大小，一眼判断是否原图
+- 📷 **EXIF 查看** — 可折叠查看相机、ISO、光圈、焦距等元数据
+- 🕘 **历史记录** — 自动保存查询，随时调取重新打开
+- 📱 **多端自适应** — 桌面 / 移动端均可用，Apple 设计风格
+
+---
+
+## 🚀 三种使用方式
+
+| 版本 | 适用场景 | 亮点 |
+|:---:|:---:|:---|
+| 🐳 **Docker** | NAS / 路由器 / 服务器 | 部署后局域网任意设备可用 |
+| 💻 **EXE** | Windows 免安装 | 单文件双击即用，无需 Node |
+| 🌐 **网页版** | 有 Node 的电脑 | 双击脚本自动启动 |
+
+> 三种方式解析逻辑完全一致，历史记录各自独立存储。
+
+---
+
+## 🐳 方式一：Docker 版
+
+适合部署到 NAS、OpenWrt 路由器或服务器，**长期使用推荐**。
 
 ```bash
-# 构建镜像（ARM 设备请确保使用 arm64 架构）
+# 构建镜像（ARM 设备用 arm64）
 docker build -t xhs-origin-image .
 
 # 运行容器
@@ -48,16 +60,10 @@ docker run -d \
   xhs-origin-image
 ```
 
-或使用 docker-compose：
+或一键编排：
 
 ```bash
 docker compose up -d
-```
-
-### 访问
-
-```
-http://<设备局域网IP>:7777
 ```
 
 ### 环境变量
@@ -68,121 +74,139 @@ http://<设备局域网IP>:7777
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `DATA_DIR` | `/app/data` | 历史记录持久化目录 |
 
-### OpenWrt 路由器注意事项
+### 📶 OpenWrt 路由器注意
 
-1. **架构确认**：`uname -m` 输出 `aarch64`/`armv8` 用 arm64 镜像；`mipsel`/`mips` 需换方案（Node 官方镜像无 mips 版）。
-2. **存储放外接盘**：Docker 数据目录和历史记录建议放外接 U 盘/硬盘，勿放 rootfs。
-3. **出网**：设备需能访问小红书 CDN，否则解析失败。
+1. **架构确认** — `uname -m` 输出 `aarch64`/`armv8` 用 arm64；`mips` 需换方案
+2. **存储外接** — 数据放外接盘，勿放 rootfs
+3. **确保出网** — 需能访问小红书 CDN
 
-详细说明见 [DOCKER.md](DOCKER.md)。
+> 详见 [DOCKER.md](DOCKER.md)
 
 ---
 
-## 方式二：EXE 版（Windows，免安装）
+## 💻 方式二：EXE 版
 
-1. 下载 `xhs-tool.exe`（单文件，已内嵌网页，无需 Node.js）
+Windows 免安装，单文件已内嵌网页。
+
+1. 下载 `xhs-tool.exe`
 2. 双击运行
 3. 浏览器访问 `http://127.0.0.1:7777`
 
-> 首次运行 Windows 可能弹防火墙提示，允许访问即可（局域网共享需要）。
+> 首次运行可能弹防火墙提示，允许即可。
 
 ---
 
-## 方式三：网页版（脚本启动）
+## 🌐 方式三：网页版
 
-适用于已安装 Node.js 的电脑：
+适用于已装 [Node.js](https://nodejs.org/)（v18+）的电脑。
 
-1. 确保已安装 [Node.js](https://nodejs.org/)（v18+）
-2. 双击 `启动.bat`
-3. 自动启动服务并打开浏览器
+1. 双击 `启动.bat`
+2. 自动启动服务并打开浏览器
 
-或手动启动：
+或手动：
 
 ```bash
 node server.js
-# 访问 http://127.0.0.1:7777
+# → http://127.0.0.1:7777
 ```
 
 ---
 
-## 使用方法（三种方式相同）
+## 🎯 使用方法
 
 1. 打开工具页面
-2. 粘贴小红书分享链接（短链 `xhslink.com/...` 或长链均可，整段分享文字也能自动识别）
+2. 粘贴分享链接（短链 / 长链 / 整段分享文字均可）
 3. 点击「解析」
-4. 图片网格展示，可：
-   - 点击图片预览大图
-   - 右下角「保存」下载单张原图
-   - 顶部「下载全部」批量下载
-   - 「查看 EXIF」查看图片元数据
-5. 历史记录页可查看、重新打开、删除之前的查询
+4. 图片网格展示：
+   - 🖱️ 点击图片 → 大图预览
+   - 💾 右下角「保存」→ 单张原图
+   - 📦 顶部「下载全部」→ 批量下载
+   - 📷 「查看 EXIF」→ 图片元数据
+5. 🕘 历史记录页 → 查看 / 重新打开 / 删除
 
 ---
 
-## 技术原理
+## 🔬 技术原理
 
 小红书的原图获取有两条关键路径：
 
-1. **数据来源**：笔记数据内嵌在移动端页面 HTML 中（`window.__INITIAL_STATE__`），需用移动端 User-Agent 且不带 gzip 请求头才能拿到（桌面 UA / gzip 会返回空骨架页）。
+**1. 数据来源**
+笔记数据内嵌在移动端页面 HTML 中（`window.__INITIAL_STATE__`），需用移动端 User-Agent 且不带 gzip 请求头（桌面 UA / gzip 返回空骨架页）。
 
-2. **原图通道**：网页端只给 `!h5_1080jpg` 压缩图（1080px），真正的原图走独立 CDN：
-   ```
-   https://ci.xiaohongshu.com/{fileId}?imageView2/2/w/0/format/png
-   ```
-   - `w/0` = 不缩放（原尺寸）
-   - `format/png` = 无损转出（裸链默认 HEIC）
+**2. 原图通道**
+网页端只给 `!h5_1080jpg` 压缩图，真正的原图走独立 CDN：
 
-3. **防盗链**：原图 URL 在浏览器直接加载会被拦，需通过本地服务代理请求。
+```
+https://ci.xiaohongshu.com/{fileId}?imageView2/2/w/0/format/png
+```
+
+- `w/0` → 不缩放（原尺寸）
+- `format/png` → 无损转出（裸链默认 HEIC）
+
+**3. 防盗链**
+原图 URL 浏览器直接加载会被拦，需本地服务代理。
 
 ---
 
-## 项目结构
+## 📁 项目结构
 
 ```
 .
-├── server.js          # 服务端（解析 + 代理 + EXIF + 历史记录）
+├── server.js          # 服务端（解析 + 代理 + EXIF + 历史）
 ├── index.html         # 前端页面
-├── Dockerfile         # Docker 镜像定义
+├── Dockerfile         # Docker 镜像
 ├── docker-compose.yml # Docker 编排
-├── DOCKER.md          # Docker 部署详细说明
-├── 启动.bat           # Windows 双击启动脚本
-└── package.json       # Node 项目配置（含 pkg 打包配置）
+├── DOCKER.md          # Docker 部署说明
+├── 启动.bat           # Windows 双击启动
+└── package.json       # 项目配置
 ```
 
 ---
 
-## 构建 EXE
+## 🛠️ 构建 EXE
 
 ```bash
 npm install -g pkg
 pkg server.js --targets node18-win-x64 --output xhs-tool.exe
 ```
 
-> 打包前需先生成 `inline-html.js`（`index.html` 的内嵌版本）：
+> 打包前生成 `inline-html.js`：
 > ```bash
 > node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');fs.writeFileSync('inline-html.js','module.exports='+JSON.stringify(html)+';\n')"
 > ```
 
 ---
 
-## 常见问题
+## ❓ 常见问题
 
-**Q: 解析失败，提示"未解析到笔记数据"？**
+<details>
+<summary><b>解析失败，提示「未解析到笔记数据」？</b></summary>
+
 链接里的 `xsec_token` 可能已过期，回 App 重新复制一次链接即可。
+</details>
 
-**Q: 图片显示"该格式不支持 EXIF"？**
-小红书原图是 PNG 格式，不含 EXIF（平台转码时已剥离）。只有 JPEG 格式才有完整 EXIF。
+<details>
+<summary><b>图片显示「该格式不支持 EXIF」？</b></summary>
 
-**Q: 手机能访问吗？**
-可以。Docker 版部署后，手机连同一 WiFi 访问 `http://<设备IP>:7777` 即可。
+小红书原图是 PNG 格式，不含 EXIF（平台转码时已剥离）。仅 JPEG 有完整 EXIF。
+</details>
 
-**Q: 支持视频笔记 / 动态图（LivePhoto）吗？**
+<details>
+<summary><b>手机能访问吗？</b></summary>
+
+可以。Docker 版部署后，手机连同一 WiFi 访问 `http://<设备IP>:7777`。
+</details>
+
+<details>
+<summary><b>支持视频笔记 / 动态图吗？</b></summary>
+
 - 图文笔记：✅ 完整支持
-- 视频笔记：仅支持封面图，无水印视频流需另外处理
-- 动态图：静态帧支持（标"实况"角标），动态视频部分暂不支持
+- 视频笔记：仅封面图
+- 动态图：静态帧支持（标「实况」角标）
+</details>
 
 ---
 
-## License
+## 📄 License
 
-MIT
+[MIT](LICENSE) © 2024
