@@ -20,6 +20,24 @@ const path = require("path");
 const https = require("https");
 const zlib = require("zlib");
 
+// 内嵌的首页 HTML（由 build-inline.js 生成 inline-html.js；EXE 打包时用它）
+let INLINE_HTML = "";
+try {
+  INLINE_HTML = require("./inline-html.js");
+} catch (e) {
+  INLINE_HTML = "";
+}
+
+function getIndexHtml() {
+  if (INLINE_HTML) return INLINE_HTML;
+  // 回退：读磁盘 index.html
+  try {
+    return fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  } catch (e) {
+    return "index.html 缺失";
+  }
+}
+
 const PORT = process.env.PORT || 7777;
 // 监听所有网卡：本机 127.0.0.1、局域网 IP、Docker 容器内均可访问
 const HOST = process.env.HOST || "0.0.0.0";
@@ -424,7 +442,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 静态资源 ----
-    let filePath = pathname === "/" ? "/index.html" : pathname;
+    // 首页：优先用内嵌的 HTML（EXE 打包场景），否则读磁盘文件
+    if (pathname === "/") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(getIndexHtml());
+    }
+
+    let filePath = pathname;
     filePath = path.normalize(path.join(STATIC_DIR, filePath));
     if (!filePath.startsWith(STATIC_DIR)) return json(res, 403, { ok: false, error: "forbidden" });
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
