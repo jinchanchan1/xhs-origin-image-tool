@@ -484,6 +484,7 @@ button.list-row { cursor: pointer; }
       <div style="padding: var(--space-2) var(--space-3) var(--space-5);">
         <div class="t-title-2" style="line-height:1.2;">原图解析</div>
         <div class="t-footnote t-secondary" style="margin-top:2px;">小红书笔记原图提取</div>
+        <div class="t-caption-2 t-tertiary" id="versionLabel" style="margin-top:4px;"></div>
       </div>
       <button class="sidebar-item" data-view="parse" aria-current="page">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
@@ -945,6 +946,19 @@ $("#lbImg").addEventListener("click", closeLightbox);
 
 /* 初始加载历史 */
 loadHistory();
+
+/* 加载版本号 */
+(async () => {
+  try {
+    const resp = await fetch("/api/version");
+    const result = await resp.json();
+    if (result.ok && result.data.version) {
+      $("#versionLabel").textContent = "v" + result.data.version;
+    }
+  } catch (e) {
+    // 忽略版本号加载失败
+  }
+})();
 </script>
 </body>
 </html>

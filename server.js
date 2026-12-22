@@ -41,9 +41,18 @@ function getIndexHtml() {
 const PORT = process.env.PORT || 7777;
 // 监听所有网卡：本机 127.0.0.1、局域网 IP、Docker 容器内均可访问
 const HOST = process.env.HOST || "0.0.0.0";
+const VERSION = "1.0.0";
 const STATIC_DIR = __dirname;
-// 历史记录目录：Docker 环境用 DATA_DIR 挂载持久化，本地默认放源码目录
-const DATA_DIR = process.env.DATA_DIR || STATIC_DIR;
+// 历史记录目录：
+//  - Docker 环境用 DATA_DIR 挂载持久化
+//  - pkg 打包的 EXE：__dirname 是只读虚拟目录，改用 EXE 所在目录
+//  - 普通源码运行：默认放源码目录
+function resolveDataDir() {
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (process.pkg) return path.dirname(process.execPath);
+  return STATIC_DIR;
+}
+const DATA_DIR = resolveDataDir();
 const HISTORY_FILE = path.join(DATA_DIR, "history.json");
 
 // ---- 历史记录存储（本地 JSON 文件）----
@@ -191,6 +200,11 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname;
 
   try {
+    // ---- 版本信息 ----
+    if (pathname === "/api/version") {
+      return json(res, 200, { ok: true, data: { version: VERSION } });
+    }
+
     // ---- 解析笔记：输入短链或长链 ----
     if (pathname === "/api/parse") {
       const body = await readBody(req);
