@@ -20,8 +20,9 @@ const path = require("path");
 const https = require("https");
 const zlib = require("zlib");
 
-const PORT = process.env.PORT || 8787;
-const HOST = "0.0.0.0";
+const PORT = process.env.PORT || 7777;
+// 绑定本机局域网 IP（手机通过该 IP 访问）。若 IP 变化导致启动失败，可改回 "0.0.0.0"
+const HOST = process.env.HOST || "10.0.0.50";
 const STATIC_DIR = __dirname;
 const HISTORY_FILE = path.join(STATIC_DIR, "history.json");
 
@@ -522,7 +523,8 @@ server.listen(PORT, HOST, () => {
   console.log("========================================");
   console.log("  小红书笔记原图解析工具已启动");
   console.log(`  本机访问:  http://127.0.0.1:${PORT}`);
-  console.log(`  手机访问:  http://<电脑IP>:${PORT}  (同一WiFi)`);
+  console.log(`  局域网访问: http://${HOST}:${PORT}`);
+  console.log(`  手机访问:  http://${HOST}:${PORT}  (同一WiFi)`);
   console.log("  停止服务:  按 Ctrl+C");
   console.log("========================================");
 });
