@@ -21,10 +21,12 @@ const https = require("https");
 const zlib = require("zlib");
 
 const PORT = process.env.PORT || 7777;
-// 绑定本机局域网 IP（手机通过该 IP 访问）。若 IP 变化导致启动失败，可改回 "0.0.0.0"
-const HOST = process.env.HOST || "10.0.0.50";
+// 监听所有网卡：本机 127.0.0.1、局域网 IP、Docker 容器内均可访问
+const HOST = process.env.HOST || "0.0.0.0";
 const STATIC_DIR = __dirname;
-const HISTORY_FILE = path.join(STATIC_DIR, "history.json");
+// 历史记录目录：Docker 环境用 DATA_DIR 挂载持久化，本地默认放源码目录
+const DATA_DIR = process.env.DATA_DIR || STATIC_DIR;
+const HISTORY_FILE = path.join(DATA_DIR, "history.json");
 
 // ---- 历史记录存储（本地 JSON 文件）----
 function loadHistory() {
