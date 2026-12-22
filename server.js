@@ -270,6 +270,69 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, data: parsed2 });
     }
 
+    // ---- 解析抖音图文笔记 ----
+    if (pathname === "/api/parse-douyin") {
+      const body = await readBody(req);
+      let parsed = {};
+      try { parsed = JSON.parse(body); } catch (e) {}
+
+      let input = String(parsed.url || "").trim();
+      if (!input) return json(res, 400, { ok: false, error: "缺少链接" });
+
+      const m = input.match(/https?:\/\/[^\s"']+/);
+      if (m) input = m[0];
+
+      // 1. 短链展开（v.douyin.com）
+      let targetUrl = input;
+      if (/v\.douyin\.com|iesdouyin\.com\/share/i.test(input)) {
+        try {
+          const r = await request(input, { ua: MOBILE_UA, accept: "text/html", timeout: 20000 });
+          targetUrl = r.finalUrl || input;
+        } catch (e) {
+          return json(res, 502, { ok: false, error: "短链展开失败：" + e.message });
+        }
+      }
+
+      // 2. 请求分享页，拿内嵌数据
+      let pageResult;
+      try {
+        pageResult = await request(targetUrl, {
+          ua: MOBILE_UA,
+          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          timeout: 25000,
+        });
+      } catch (e) {
+        return json(res, 502, { ok: false, error: "获取页面失败：" + e.message });
+      }
+      if (pageResult.status !== 200) {
+        return json(res, pageResult.status, { ok: false, error: `页面返回 ${pageResult.status}` });
+      }
+
+      const html = pageResult.body.toString("utf8");
+      const douyinData = parseDouyinData(html);
+      if (!douyinData) {
+        return json(res, 200, { ok: false, error: "未解析到抖音作品数据，链接可能已失效" });
+      }
+
+      // 探测每张原图真实大小（抖音图片 URL 无防盗链，直接 GET 拿 Content-Length）
+      for (const img of douyinData.images) {
+        try {
+          const r = await request(img.originUrl, {
+            ua: MOBILE_UA,
+            accept: "image/*",
+            referer: "https://www.douyin.com/",
+            timeout: 20000,
+          });
+          const len = parseInt(r.headers["content-length"] || "0", 10);
+          img.bytes = len > 0 ? len : (r.body ? r.body.length : 0);
+        } catch (e) {
+          img.bytes = 0;
+        }
+      }
+
+      return json(res, 200, { ok: true, data: douyinData });
+    }
+
     // ---- 历史记录接口 ----
     if (pathname === "/api/history") {
       if (req.method === "GET") {
@@ -339,6 +402,23 @@ const server = http.createServer(async (req, res) => {
         "Cache-Control": "public, max-age=3600",
       });
       return res.end(r.body);
+    }
+
+    // ---- 解析图片 EXIF 信息 ----
+    if (pathname === "/api/exif") {
+      const imgUrl = url.searchParams.get("url");
+      if (!imgUrl) return json(res, 400, { ok: false, error: "缺少图片地址" });
+      let r;
+      try {
+        r = await request(imgUrl, { ua: MOBILE_UA, accept: "image/*", referer: "https://www.xiaohongshu.com/" });
+      } catch (e) {
+        return json(res, 502, { ok: false, error: "图片下载失败：" + e.message });
+      }
+      if (r.status !== 200) {
+        return json(res, r.status, { ok: false, error: `图片下载失败 ${r.status}` });
+      }
+      const exif = parseExif(r.body);
+      return json(res, 200, { ok: true, data: exif });
     }
 
     // ---- 静态资源 ----
@@ -517,6 +597,300 @@ function extractStringField(html, key) {
 
 function safeParse(s) {
   try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+/**
+ * 解析 JPEG 的 EXIF 元数据。
+ * EXIF 位于 JPEG APP1 段（0xFFE1，标识符 "Exif\0\0"），内部是 TIFF 结构。
+ */
+function parseExif(buf) {
+  const result = { format: "未知", hasExif: false, fields: [] };
+
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50) result.format = "PNG";
+  else if (buf[0] === 0xFF && buf[1] === 0xD8) result.format = "JPEG";
+  else if (buf[0] === 0x52 && buf[1] === 0x49) result.format = "WEBP";
+  else if (buf.length >= 12 && buf.slice(4, 8).toString() === "ftyp") result.format = "HEIC/MP4";
+
+  if (result.format !== "JPEG") {
+    return { ...result, note: "该格式不支持 EXIF（仅 JPEG 含完整 EXIF；PNG/WEBP 不含）" };
+  }
+
+  let offset = 2;
+  let exifData = null;
+  while (offset < buf.length - 4) {
+    if (buf[offset] !== 0xFF) { offset++; continue; }
+    const marker = buf[offset + 1];
+    if (marker === 0xD8 || marker === 0xD9) { offset += 2; continue; }
+    if (marker >= 0xD0 && marker <= 0xD7) { offset += 2; continue; }
+    const segLen = buf.readUInt16BE(offset + 2);
+    if (marker === 0xE1) {
+      const id = buf.slice(offset + 4, offset + 10).toString("ascii");
+      if (id === "Exif\0\0") {
+        exifData = buf.slice(offset + 10, offset + 2 + segLen);
+        break;
+      }
+    }
+    offset += 2 + segLen;
+  }
+
+  if (!exifData) {
+    return { ...result, hasExif: false, note: "未找到 EXIF 数据（图片可能已被平台压缩，元数据被剥离）" };
+  }
+
+  result.hasExif = true;
+  try {
+    parseTiff(exifData, result);
+  } catch (e) {
+    result.note = "EXIF 解析异常：" + e.message;
+  }
+
+  return result;
+}
+
+function parseTiff(data, result) {
+  const little = data[0] === 0x49 && data[1] === 0x49;
+  const big = data[0] === 0x4D && data[1] === 0x4D;
+  if (!little && !big) return;
+
+  const u16 = (o) => little ? data.readUInt16LE(o) : data.readUInt16BE(o);
+  const u32 = (o) => little ? data.readUInt32LE(o) : data.readUInt32BE(o);
+
+  const ifdOffset = u32(4);
+  const ifd = ifdOffset;
+
+  const tagMap = {
+    0x010F: ["相机制造商", "string"],
+    0x0110: ["相机型号", "string"],
+    0x0112: ["方向", "short"],
+    0x011A: ["X分辨率", "rational"],
+    0x011B: ["Y分辨率", "rational"],
+    0x0128: ["分辨率单位", "short"],
+    0x0131: ["软件", "string"],
+    0x0132: ["修改时间", "string"],
+    0x013B: ["作者", "string"],
+    0x8298: ["版权", "string"],
+  };
+
+  const exifTagMap = {
+    0x829A: ["曝光时间", "rational"],
+    0x829D: ["光圈F值", "rational"],
+    0x8822: ["曝光程序", "short"],
+    0x8827: ["ISO感光度", "short"],
+    0x9003: ["拍摄时间", "string"],
+    0x9004: ["数字化时间", "string"],
+    0x9201: ["快门速度", "srational"],
+    0x9202: ["光圈值", "rational"],
+    0x9204: ["曝光补偿", "srational"],
+    0x9207: ["测光模式", "short"],
+    0x9209: ["闪光灯", "short"],
+    0x920A: ["焦距", "rational"],
+    0xA002: ["像素宽度", "long"],
+    0xA003: ["像素高度", "long"],
+    0xA405: ["35mm等效焦距", "short"],
+    0xA434: ["镜头型号", "string"],
+  };
+
+  const parseEntries = (ifdOff, map) => {
+    const n = u16(ifdOff);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const entryOffset = ifdOff + 2 + i * 12;
+      const tag = u16(entryOffset);
+      const type = u16(entryOffset + 2);
+      const count = u32(entryOffset + 4);
+      const meta = map[tag];
+      if (!meta) continue;
+      // 读值
+      const typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+      const size = typeSizes[type] || 1;
+      const total = size * count;
+      let valueData;
+      if (total <= 4) {
+        valueData = data.slice(entryOffset + 8, entryOffset + 8 + total);
+      } else {
+        const realOffset = u32(entryOffset + 8);
+        valueData = data.slice(realOffset, realOffset + total);
+      }
+      out.push({ tag, name: meta[0], value: formatValue(type, valueData, little) });
+    }
+    return out;
+  };
+
+  result.fields.push(...parseEntries(ifd, tagMap));
+
+  // Exif 子 IFD
+  let exifSubIfdOffset = null;
+  let gpsIfdOffset = null;
+  {
+    const n = u16(ifd);
+    for (let i = 0; i < n; i++) {
+      const eo = ifd + 2 + i * 12;
+      const tag = u16(eo);
+      if (tag === 0x8769) exifSubIfdOffset = u32(eo + 8);
+      if (tag === 0x8825) gpsIfdOffset = u32(eo + 8);
+    }
+  }
+
+  if (exifSubIfdOffset) {
+    result.fields.push(...parseEntries(exifSubIfdOffset, exifTagMap));
+  }
+
+  if (gpsIfdOffset) {
+    const gps = parseGps(gpsIfdOffset, data, little);
+    if (gps) result.gps = gps;
+  }
+}
+
+function formatValue(type, valueData, little) {
+  const u16 = (o) => little ? valueData.readUInt16LE(o) : valueData.readUInt16BE(o);
+  const u32 = (o) => little ? valueData.readUInt32LE(o) : valueData.readUInt32BE(o);
+
+  if (type === 2) return valueData.toString("utf8").replace(/\0+$/, "").trim();
+  if (type === 1) return valueData.toString("hex");
+  if (type === 3) return String(u16(0));
+  if (type === 4) return String(u32(0));
+  if (type === 5) {
+    const num = u32(0), den = u32(4);
+    return den === 0 ? "0" : (num / den).toFixed(4);
+  }
+  if (type === 10) {
+    const num = little ? valueData.readInt32LE(0) : valueData.readInt32BE(0);
+    const den = little ? valueData.readInt32LE(4) : valueData.readInt32BE(4);
+    return den === 0 ? "0" : (num / den).toFixed(4);
+  }
+  if (type === 7) return valueData.toString("hex").slice(0, 32);
+  return valueData.toString("hex");
+}
+
+function parseGps(ifdOffset, data, little) {
+  const u16 = (o) => little ? data.readUInt16LE(o) : data.readUInt16BE(o);
+  const u32 = (o) => little ? data.readUInt32LE(o) : data.readUInt32BE(o);
+  const n = u16(ifdOffset);
+  let lat = null, lon = null, latRef = "N", lonRef = "E";
+  for (let i = 0; i < n; i++) {
+    const eo = ifdOffset + 2 + i * 12;
+    const tag = u16(eo);
+    const type = u16(eo + 2);
+    if (type === 5 && (tag === 2 || tag === 4)) {
+      const off = u32(eo + 8);
+      const deg = u32(off) / u32(off + 4);
+      const min = u32(off + 8) / u32(off + 12);
+      const sec = u32(off + 16) / u32(off + 20);
+      const val = deg + min / 60 + sec / 3600;
+      if (tag === 2) lat = val;
+      if (tag === 4) lon = val;
+    }
+    if (type === 2 && (tag === 1 || tag === 3)) {
+      const off = u32(eo + 8);
+      const s = data.slice(off, off + 2).toString("ascii");
+      if (tag === 1) latRef = s;
+      if (tag === 3) lonRef = s;
+    }
+  }
+  if (lat === null && lon === null) return null;
+  return {
+    latitude: (latRef === "S" ? -1 : 1) * (lat || 0),
+    longitude: (lonRef === "W" ? -1 : 1) * (lon || 0),
+  };
+}
+
+
+/**
+ * 解析抖音图文笔记。
+ * 数据内嵌在分享页 HTML 中，按优先级尝试多种全局变量：
+ *   _ROUTER_DATA (新版) / __INITIAL_STATE__ / RENDER_DATA (旧版)
+ * 定位带 aweme_id 的 aweme 字典，取 images[].url_list[0] 为无水印原图。
+ */
+function parseDouyinData(html) {
+  let aweme = null;
+
+  // 1. RENDER_DATA（旧版，URL 编码的 JSON 字符串）
+  let m = html.match(/<script id="RENDER_DATA"[^>]*>([\s\S]*?)<\/script>/);
+  if (m) {
+    try {
+      const decoded = decodeURIComponent(m[1].trim());
+      const obj = JSON.parse(decoded);
+      aweme = deepFindAweme(obj);
+    } catch (e) {}
+  }
+
+  // 2. _ROUTER_DATA（新版）
+  if (!aweme) {
+    m = html.match(/self\.__pace_f\.push\(\[1,"[^"]*?"\s*:\s*"?(\{[\s\S]*?\})\s*"?,?\]\)/);
+    if (!m) m = html.match(/_ROUTER_DATA\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
+    if (!m) m = html.match(/window\._ROUTER_DATA\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
+    if (m) {
+      try { aweme = deepFindAweme(JSON.parse(m[1])); } catch (e) {}
+    }
+  }
+
+  // 3. __INITIAL_STATE__
+  if (!aweme) {
+    m = html.match(/__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
+    if (m) {
+      try { aweme = deepFindAweme(JSON.parse(m[1])); } catch (e) {}
+    }
+  }
+
+  if (!aweme) return null;
+
+  // 提取图片（图文作品 images[]）
+  const images = [];
+  const imgArr = aweme.images || [];
+  for (const it of imgArr) {
+    const urlList = it.url_list || [];
+    // url_list[0] 是无水印原图
+    const originUrl = urlList[0] || "";
+    if (!originUrl) continue;
+    // 尺寸：API 字段可能低报，以实际下载为准；这里优先取 url_list 里的宽高字段
+    images.push({
+      originUrl,
+      thumb: originUrl,
+      width: it.width || aweme.width || 0,
+      height: it.height || aweme.height || 0,
+      livePhoto: false,
+    });
+  }
+
+  // 视频作品的封面（images 为空时）
+  if (images.length === 0) {
+    const cover = aweme.video && aweme.video.cover;
+    if (cover && cover.url_list && cover.url_list[0]) {
+      images.push({
+        originUrl: cover.url_list[0],
+        thumb: cover.url_list[0],
+        width: 0,
+        height: 0,
+        livePhoto: false,
+      });
+    }
+  }
+
+  const title = (aweme.desc || "").trim() || "未命名作品";
+  const type = images.length > 0 && (aweme.images || []).length > 0 ? "normal" : "video";
+
+  // 探测每张图真实大小（GET Content-Length）
+  return { title, desc: title, type, noteId: aweme.aweme_id || "", images, _douyin: true };
+}
+
+// 深搜：找任意层级下带 aweme_id 的 aweme 字典
+function deepFindAweme(obj) {
+  if (!obj || typeof obj !== "object") return null;
+  if (obj.aweme_id && (obj.images || obj.video || obj.aweme_detail)) {
+    return obj.aweme_detail || obj;
+  }
+  // 有些结构里 aweme_detail 包一层
+  if (obj.aweme_detail && obj.aweme_detail.aweme_id) {
+    return obj.aweme_detail;
+  }
+  for (const k in obj) {
+    const v = obj[k];
+    if (v && typeof v === "object") {
+      const found = deepFindAweme(v);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 server.listen(PORT, HOST, () => {
