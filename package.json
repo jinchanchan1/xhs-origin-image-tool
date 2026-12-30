@@ -1,6 +1,6 @@
 {
   "name": "xhs-origin-image-tool",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "小红书笔记原图解析工具",
   "main": "server.js",
   "scripts": {

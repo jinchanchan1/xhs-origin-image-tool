@@ -1,57 +1,64 @@
 <div align="center">
 
-# 📕 小红书原图解析
+# 📕 Xiaohongshu (RedNote) Original Image Extractor
 
-**提取未压缩原图，告别 1080 压缩失真**
+**Extract uncompressed original images — say goodbye to 1080p compression**
 
-小红书 App 内「长按保存」只能拿到 1080px 的压缩图，本工具走独立原图通道，获取**原分辨率无损图**。
+English | [简体中文](README.zh-CN.md)
+
+</div>
+
+Xiaohongshu's "long-press to save" only gives you 1080px compressed images (~200KB). This tool uses a dedicated CDN channel to fetch **full-resolution, lossless images** (commonly 2560px+, 3~15MB).
 
 <br>
 
 [![Node](https://img.shields.io/badge/Node.js-18+-339933?style=flat-square&logo=node.js&logoColor=white)](#)
-[![Docker](https://img.shields.io/badge/Docker-支持-2496ED?style=flat-square&logo=docker&logoColor=white)](#)
+[![Docker](https://img.shields.io/badge/Docker-x86%20%7C%20ARM-2496ED?style=flat-square&logo=docker&logoColor=white)](#)
+[![Version](https://img.shields.io/badge/Version-v1.2.0-0071ec?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-0071ec?style=flat-square)](#)
 
 </div>
 
 <br>
 
-> ⚠️ **免责声明**：本项目仅供个人学习与技术研究，用于保存自己有权使用的图片。请遵守平台服务条款与著作权法，禁止用于批量抓取、商业用途或二次传播他人作品。使用者自行承担全部法律责任。
+> ⚠️ **Disclaimer**: This project is for personal learning and technical research only, intended for saving images you have the right to use. Please comply with platform terms of service and copyright law. Do not use it for bulk scraping, commercial purposes, or redistributing others' works. Users bear full legal responsibility.
 
 ---
 
-## ✨ 功能特性
+## ✨ Features
 
-- 🖼️ **未压缩原图** — 原分辨率提取，非 1080 压缩图
-- 👁️ **预览 + 下载** — 单张保存、打包下载、大图预览
-- 📏 **清晰标注** — 每张图标注分辨率与文件大小，一眼判断是否原图
-- 📷 **EXIF 查看** — 可折叠查看相机、ISO、光圈、焦距等元数据
-- 🕘 **历史记录** — 自动保存查询，随时调取重新打开
-- 📱 **多端自适应** — 桌面 / 移动端均可用，Apple 设计风格
+- 🖼️ **Uncompressed originals** — full resolution, not 1080p compressed
+- 👁️ **Preview + download** — single save, batch download, large preview
+- 📏 **Clear metadata** — each image shows resolution and file size
+- 📷 **EXIF viewer** — collapsible, shows camera, ISO, aperture, focal length, etc.
+- 🖼️ **Gallery** — aggregates all images with a fullscreen viewer (zoom / pan / switch)
+- 🕘 **History** — auto-saves queries, reopen anytime
+- ⚡ **Fast parsing** — concurrent probing + real-time progress bar (~1.5s)
+- 📱 **Responsive** — desktop / mobile, Apple design style
 
 ---
 
-## 🚀 三种使用方式
+## 🚀 Three Ways to Use
 
-| 版本 | 适用场景 | 亮点 |
+| Version | Best for | Highlights |
 |:---:|:---:|:---|
-| 🐳 **Docker** | NAS / 路由器 / 服务器 | 部署后局域网任意设备可用 |
-| 💻 **EXE** | Windows 免安装 | 单文件双击即用，无需 Node |
-| 🌐 **网页版** | 有 Node 的电脑 | 双击脚本自动启动 |
+| 🐳 **Docker** | NAS / router / server | x86 & ARM, accessible on LAN |
+| 💻 **EXE** | Windows, no install | Single-file, double-click to run |
+| 🌐 **Web** | PC with Node.js | Double-click script to launch |
 
-> 三种方式解析逻辑完全一致，历史记录各自独立存储。
+> All three share the same parsing logic; history is stored independently per instance.
 
 ---
 
-## 🐳 方式一：Docker 版
+## 🐳 Option 1: Docker
 
-适合部署到 NAS、OpenWrt 路由器或服务器，**长期使用推荐**。
+Best for NAS, OpenWrt routers, or servers. Supports **x86 (amd64)** and **ARM (arm64)**.
 
 ```bash
-# 构建镜像（ARM 设备用 arm64）
+# Build (auto-detects host architecture)
 docker build -t xhs-origin-image .
 
-# 运行容器
+# Run
 docker run -d \
   --name xhs-tool \
   --restart unless-stopped \
@@ -60,50 +67,54 @@ docker run -d \
   xhs-origin-image
 ```
 
-或一键编排：
+Or with docker-compose:
 
 ```bash
 docker compose up -d
 ```
 
-### 环境变量
+### Build for a specific architecture
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `PORT` | `7777` | 服务端口 |
-| `HOST` | `0.0.0.0` | 监听地址 |
-| `DATA_DIR` | `/app/data` | 历史记录持久化目录 |
+```bash
+# x86 / amd64
+docker build --platform linux/amd64 -t xhs-origin-image:amd64 .
 
-### 📶 OpenWrt 路由器注意
+# ARM / arm64
+docker build --platform linux/arm64 -t xhs-origin-image:arm64 .
+```
 
-1. **架构确认** — `uname -m` 输出 `aarch64`/`armv8` 用 arm64；`mips` 需换方案
-2. **存储外接** — 数据放外接盘，勿放 rootfs
-3. **确保出网** — 需能访问小红书 CDN
+### Environment variables
 
-> 详见 [DOCKER.md](DOCKER.md)
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PORT` | `7777` | Server port |
+| `HOST` | `0.0.0.0` | Listen address |
+| `DATA_DIR` | `/app/data` | History persistence directory |
 
----
-
-## 💻 方式二：EXE 版
-
-Windows 免安装，单文件已内嵌网页。
-
-1. 下载 `xhs-tool-v1.0.0.exe`（文件名带版本号）
-2. 双击运行
-3. 浏览器访问 `http://127.0.0.1:7777`
-
-> 首次运行可能弹防火墙提示，允许即可。
+> Full deployment guide (incl. OpenWrt notes): [DOCKER.md](DOCKER.md)
 
 ---
 
-## 🌐 方式三：网页版
+## 💻 Option 2: EXE (Windows)
 
-适用于已装 [Node.js](https://nodejs.org/)（v18+）的电脑。
+No installation, single file with embedded web page.
 
-1. 双击 `启动.bat`
-2. 自动启动服务并打开浏览器
+1. Download `xhs-tool-v1.2.0.exe`
+2. Double-click to run
+3. Visit `http://127.0.0.1:7777`
 
-或手动：
+> Windows may prompt a firewall dialog on first run — allow it.
+
+---
+
+## 🌐 Option 3: Web (Node.js)
+
+For PCs with [Node.js](https://nodejs.org/) (v18+) installed.
+
+1. Double-click `启动.bat`
+2. It auto-starts the server and opens the browser
+
+Or manually:
 
 ```bash
 node server.js
@@ -112,101 +123,111 @@ node server.js
 
 ---
 
-## 🎯 使用方法
+## 🎯 Usage
 
-1. 打开工具页面
-2. 粘贴分享链接（短链 / 长链 / 整段分享文字均可）
-3. 点击「解析」
-4. 图片网格展示：
-   - 🖱️ 点击图片 → 大图预览
-   - 💾 右下角「保存」→ 单张原图
-   - 📦 顶部「下载全部」→ 批量下载
-   - 📷 「查看 EXIF」→ 图片元数据
-5. 🕘 历史记录页 → 查看 / 重新打开 / 删除
+1. Open the tool page
+2. Paste a share link (short link / long link / full share text all work)
+3. Click "Parse"
+4. Images appear in a grid:
+   - 🖱️ Click image → large preview
+   - 💾 "Save" → download single original
+   - 📦 "Download all" → batch download
+   - 📷 "View EXIF" → image metadata
+5. 🕘 History tab → view / reopen / delete
+6. 🖼️ Gallery tab → all images with fullscreen zoom viewer
 
 ---
 
-## 🔬 技术原理
+## 🔬 How It Works
 
-小红书的原图获取有两条关键路径：
+Two key paths for fetching originals:
 
-**1. 数据来源**
-笔记数据内嵌在移动端页面 HTML 中（`window.__INITIAL_STATE__`），需用移动端 User-Agent 且不带 gzip 请求头（桌面 UA / gzip 返回空骨架页）。
+**1. Data source**
+Note data is embedded in the mobile page HTML (`window.__INITIAL_STATE__`). It requires a mobile User-Agent and no gzip header (desktop UA / gzip returns an empty shell page).
 
-**2. 原图通道**
-网页端只给 `!h5_1080jpg` 压缩图，真正的原图走独立 CDN：
+**2. Original-image channel**
+The web page only serves `!h5_1080jpg` compressed images. Real originals come from a dedicated CDN:
 
 ```
 https://ci.xiaohongshu.com/{fileId}?imageView2/2/w/0/format/png
 ```
 
-- `w/0` → 不缩放（原尺寸）
-- `format/png` → 无损转出（裸链默认 HEIC）
+- `w/0` → no scaling (original size)
+- `format/png` → lossless output (bare link defaults to HEIC)
 
-**3. 防盗链**
-原图 URL 浏览器直接加载会被拦，需本地服务代理。
+**3. Anti-hotlinking**
+Original URLs are blocked when loaded directly in a browser, so a local proxy is required.
 
 ---
 
-## 📁 项目结构
+## 📁 Project Structure
 
 ```
 .
-├── server.js          # 服务端（解析 + 代理 + EXIF + 历史）
-├── index.html         # 前端页面
-├── Dockerfile         # Docker 镜像
-├── docker-compose.yml # Docker 编排
-├── DOCKER.md          # Docker 部署说明
-├── 启动.bat           # Windows 双击启动
-└── package.json       # 项目配置
+├── server.js          # Server (parse + proxy + EXIF + gallery + history)
+├── index.html         # Frontend
+├── Dockerfile         # Docker image (x86 + ARM)
+├── docker-compose.yml # Docker compose
+├── DOCKER.md          # Docker deployment guide
+├── README.md          # This file (中文见 README.zh-CN.md)
+├── CHANGELOG.md       # Changelog (version history)
+├── LICENSE            # MIT License
+├── 启动.bat           # Windows launcher
+└── package.json       # Project config
 ```
 
 ---
 
-## 🛠️ 构建 EXE
+## 🛠️ Build EXE
 
 ```bash
 npm install -g pkg
-pkg server.js --targets node18-win-x64 --output xhs-tool-v1.0.0.exe
+pkg server.js --targets node18-win-x64 --output xhs-tool-v1.2.0.exe
 ```
 
-> 打包前生成 `inline-html.js`：
+> Generate `inline-html.js` before packaging:
 > ```bash
 > node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');fs.writeFileSync('inline-html.js','module.exports='+JSON.stringify(html)+';\n')"
 > ```
 
 ---
 
-## ❓ 常见问题
+## ❓ FAQ
 
 <details>
-<summary><b>解析失败，提示「未解析到笔记数据」？</b></summary>
+<summary><b>Parse fails with "no note data"?</b></summary>
 
-链接里的 `xsec_token` 可能已过期，回 App 重新复制一次链接即可。
+The `xsec_token` in the link may have expired. Re-copy the link from the App.
 </details>
 
 <details>
-<summary><b>图片显示「该格式不支持 EXIF」？</b></summary>
+<summary><b>Image shows "EXIF not supported"?</b></summary>
 
-小红书原图是 PNG 格式，不含 EXIF（平台转码时已剥离）。仅 JPEG 有完整 EXIF。
+Xiaohongshu originals are PNG format and contain no EXIF (stripped during transcoding). Only JPEG has full EXIF.
 </details>
 
 <details>
-<summary><b>手机能访问吗？</b></summary>
+<summary><b>Can I use it on my phone?</b></summary>
 
-可以。Docker 版部署后，手机连同一 WiFi 访问 `http://<设备IP>:7777`。
+Yes. Deploy the Docker version and visit `http://<device-IP>:7777` on the same WiFi.
 </details>
 
 <details>
-<summary><b>支持视频笔记 / 动态图吗？</b></summary>
+<summary><b>Video notes / live photos?</b></summary>
 
-- 图文笔记：✅ 完整支持
-- 视频笔记：仅封面图
-- 动态图：静态帧支持（标「实况」角标）
+- Image notes: ✅ fully supported
+- Video notes: cover image only
+- Live photos: static frame only (marked with "实况" badge)
 </details>
+
+---
+
+## 📋 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) (v1.0.0 → v1.2.0).
 
 ---
 
 ## 📄 License
 
-[MIT](LICENSE) © 2024
+[MIT](LICENSE) © 2026

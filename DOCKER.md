@@ -1,14 +1,21 @@
-# Docker 部署说明（OpenWrt / ARM 路由器）
+# Docker 部署说明
 
-## 架构说明
+本工具是纯 Node.js 服务（零 npm 依赖），Docker 镜像基于 `node:20-alpine`（多架构），体积约 50MB。
 
-本工具是纯 Node.js 服务（零 npm 依赖），Docker 镜像基于 `node:20-alpine`，体积约 50MB。
+支持两种 CPU 架构：
 
-**关键：ARM 路由器必须用 arm64 架构构建镜像。** 有两种方式：
+| 架构 | 适用设备 | 镜像平台 |
+|------|---------|---------|
+| **x86 / amd64** | 普通电脑、NAS（群晖/威联通 x86）、云服务器 | `linux/amd64` |
+| **ARM / arm64** | ARM 路由器（OpenWrt）、树莓派、ARM NAS | `linux/arm64` |
 
-### 方式 A：在路由器上直接构建（推荐，最简单）
+> `node:20-alpine` 本身是多架构镜像，**同一个 Dockerfile 同时支持 x86 和 ARM**，区别只在构建时指定平台。
 
-把整个项目目录（`server.js`、`index.html`、`Dockerfile`）传到路由器，然后：
+---
+
+## 方式一：在目标设备上直接构建（推荐，最简单）
+
+把项目文件（`server.js`、`index.html`、`Dockerfile`）传到目标设备，然后：
 
 ```bash
 cd /path/to/xhs-origin-image-tool
@@ -17,60 +24,110 @@ docker run -d \
   --name xhs-tool \
   --restart unless-stopped \
   -p 7777:7777 \
-  -v /mnt/你的外接盘/xhs-data:/app/data \
+  -v $(pwd)/data:/app/data \
   xhs-origin-image
 ```
 
-### 方式 B：在电脑上交叉构建，再传到路由器
+Docker 会自动根据当前设备架构拉取对应的 `node:20-alpine` 基础镜像，无需手动指定。
 
-如果路由器构建太慢（ARM CPU 编译吃力），在 x86 电脑上用 buildx 交叉构建：
+---
+
+## 方式二：在电脑上交叉构建（用于设备构建太慢的情况）
+
+### 构建 x86 (amd64) 镜像
 
 ```bash
-# 电脑上（需先装 buildx）
-docker buildx build --platform linux/arm64 -t xhs-origin-image:arm64 --load .
-docker save xhs-origin-image:arm64 | gzip > xhs-arm64.tar.gz
-# 把 tar.gz 传到路由器
-# 路由器上：
-docker load < xhs-arm64.tar.gz
-docker run -d --name xhs-tool --restart unless-stopped -p 7777:7777 -v /mnt/你的盘/xhs-data:/app/data xhs-origin-image:arm64
+docker build --platform linux/amd64 -t xhs-origin-image:amd64 .
+# 导出（如要传到其他机器）
+docker save xhs-origin-image:amd64 | gzip > xhs-amd64.tar.gz
 ```
+
+### 构建 ARM (arm64) 镜像
+
+```bash
+docker build --platform linux/arm64 -t xhs-origin-image:arm64 .
+# 导出
+docker save xhs-origin-image:arm64 | gzip > xhs-arm64.tar.gz
+```
+
+### 在目标设备导入
+
+```bash
+docker load < xhs-amd64.tar.gz   # 或 xhs-arm64.tar.gz
+docker run -d --name xhs-tool --restart unless-stopped \
+  -p 7777:7777 -v /mnt/你的盘/xhs-data:/app/data \
+  xhs-origin-image:amd64
+```
+
+---
+
+## 方式三：buildx 一次构建多架构（发布用）
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t xhs-origin-image:multi \
+  --push .
+```
+
+> 需要 buildx + 推送到镜像仓库（Docker Hub 等）。
+
+---
 
 ## 访问地址
 
 容器启动后，局域网内任何设备访问：
 
 ```
-http://<路由器IP>:7777
+http://<设备IP>:7777
 ```
 
-## OpenWrt 专属注意事项（重要）
+---
 
-1. **存储必须放外接盘**：路由器 flash 很小，Docker 数据目录（`-v` 挂载的 history.json）和镜像存储都建议放外接 U 盘/硬盘，不要放 rootfs。Docker 的 data-root 也建议配置到外接盘。
+## 环境变量
 
-2. **内存**：路由器内存 256MB~1GB，本服务很轻（约 30-50MB 常驻），但解析超大图（10MB+ 原图）时会临时占用更多内存。若内存紧张，可限制：
-   ```bash
-   docker run -d ... --memory 256m xhs-origin-image
-   ```
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `PORT` | `7777` | 服务端口 |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `DATA_DIR` | `/app/data` | 历史记录持久化目录 |
 
-3. **出网**：路由器必须能访问外网（小红书 CDN），否则解析失败。
-
-4. **架构确认**：先确认你的 CPU 架构：
-   ```bash
-   uname -m
-   # aarch64 / armv8  → 用 arm64 镜像
-   # mipsel / mips    → node:20-alpine 无 mips 版本，需改用 node 其他 tag 或换方案
-   # x86_64           → 用 amd64 镜像
-   ```
+---
 
 ## 历史记录持久化
 
 - 容器内 `history.json` 存在 `/app/data/`
-- 通过 `-v` 挂载到宿主机外接盘目录，容器重启/重建后历史记录仍在
+- 通过 `-v` 挂载到宿主机目录，容器重启/重建后历史记录仍在
+
+---
+
+## 架构确认
+
+不确定设备架构时，先执行：
+
+```bash
+uname -m
+# aarch64 / armv8  → ARM，用 arm64
+# x86_64           → x86，用 amd64
+# mipsel / mips    → 注意：node:20-alpine 无 mips 版本，需换方案
+```
+
+---
+
+## OpenWrt 路由器专属注意事项
+
+1. **存储放外接盘**：路由器 flash 很小，Docker 数据目录和历史记录建议放外接 U 盘/硬盘，勿放 rootfs。
+2. **内存**：本服务很轻（约 30-50MB 常驻），但解析超大图时会临时占用更多内存，可限制 `--memory 256m`。
+3. **出网**：设备需能访问小红书 CDN，否则解析失败。
+
+---
 
 ## 更新
 
-改了代码后重新构建镜像并重启容器即可：
+改了代码后重新构建镜像并重启容器：
+
 ```bash
 docker build -t xhs-origin-image .
-docker restart xhs-tool
+docker stop xhs-tool && docker rm xhs-tool
+docker run -d --name xhs-tool --restart unless-stopped -p 7777:7777 -v $(pwd)/data:/app/data xhs-origin-image
 ```

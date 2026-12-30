@@ -41,7 +41,7 @@ function getIndexHtml() {
 const PORT = process.env.PORT || 7777;
 // 监听所有网卡：本机 127.0.0.1、局域网 IP、Docker 容器内均可访问
 const HOST = process.env.HOST || "0.0.0.0";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const STATIC_DIR = __dirname;
 // 历史记录目录：
 //  - Docker 环境用 DATA_DIR 挂载持久化
@@ -300,13 +300,20 @@ async function parseXhsNote(input, onProgress) {
     })
   );
 
-  // 5. 保存历史记录
+  // 5. 保存历史记录（存全部图片的 URL，供相册汇总）
   addHistoryRecord({
     noteId,
     title: parsed2.title,
     imageCount: parsed2.images.length,
     firstThumb: parsed2.images[0] ? parsed2.images[0].thumb : "",
     firstOriginUrl: parsed2.images[0] ? parsed2.images[0].originUrl : "",
+    images: parsed2.images.map((img) => ({
+      originUrl: img.originUrl,
+      thumb: img.thumb || img.originUrl,
+      width: img.width || 0,
+      height: img.height || 0,
+      bytes: img.bytes || 0,
+    })),
     sourceUrl: noteUrl,
     createdAt: Date.now(),
   });
@@ -465,6 +472,27 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, data: arr });
       }
       return json(res, 405, { ok: false, error: "method not allowed" });
+    }
+
+    // ---- 相册接口：汇总所有历史笔记的图片 ----
+    if (pathname === "/api/gallery") {
+      const arr = loadHistory();
+      const items = [];
+      for (const rec of arr) {
+        const images = rec.images || [];
+        for (const img of images) {
+          items.push({
+            noteId: rec.noteId,
+            title: rec.title || "未命名",
+            originUrl: img.originUrl,
+            thumb: img.thumb || img.originUrl,
+            width: img.width || 0,
+            height: img.height || 0,
+            bytes: img.bytes || 0,
+          });
+        }
+      }
+      return json(res, 200, { ok: true, data: items });
     }
 
     // ---- 从历史记录恢复某条笔记（重新解析）----
