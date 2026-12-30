@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/social-preview.png" alt="小红书原图解析" width="100%" />
+
 # 📕 小红书原图解析
 
 **提取未压缩原图，告别 1080 压缩失真**

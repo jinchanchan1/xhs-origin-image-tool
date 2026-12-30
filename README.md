@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/social-preview.png" alt="XHS Original Image" width="100%" />
+
 # 📕 Xiaohongshu (RedNote) Original Image Extractor
 
 **Extract uncompressed original images — say goodbye to 1080p compression**
