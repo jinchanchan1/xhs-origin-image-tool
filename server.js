@@ -41,7 +41,7 @@ function getIndexHtml() {
 const PORT = process.env.PORT || 7777;
 // 监听所有网卡：本机 127.0.0.1、局域网 IP、Docker 容器内均可访问
 const HOST = process.env.HOST || "0.0.0.0";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const STATIC_DIR = __dirname;
 // 历史记录目录：
 //  - Docker 环境用 DATA_DIR 挂载持久化
