@@ -167,6 +167,18 @@ function request(targetUrl, options = {}) {
             return doReq(next);
           }
 
+          // 只取响应头模式：拿到 header 就中断，不下载 body（用于探测文件大小）
+          if (options.headOnly) {
+            const headers = res.headers;
+            res.destroy();
+            return resolve({
+              status: res.statusCode,
+              headers,
+              body: Buffer.alloc(0),
+              finalUrl: currentUrl,
+            });
+          }
+
           const chunks = [];
           res.on("data", (c) => chunks.push(c));
           res.on("end", () => {
@@ -272,23 +284,25 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // 4.5 探测每张原图的真实字节大小（GET 请求取 Content-Length，HEAD 不可靠）
-      // 串行探测，避免并发触发 CDN 风控
-      for (const img of parsed2.images) {
-        try {
-          const r = await request(img.originUrl, {
-            ua: MOBILE_UA,
-            accept: "image/*",
-            referer: "https://www.xiaohongshu.com/",
-            timeout: 20000,
-          });
-          const len = parseInt(r.headers["content-length"] || "0", 10);
-          // content-length 可能缺失，用 body 实际长度兜底
-          img.bytes = len > 0 ? len : (r.body ? r.body.length : 0);
-        } catch (e) {
-          img.bytes = 0;
-        }
-      }
+      // 4.5 探测每张原图的文件大小：并发 + 只取响应头（headOnly），不下载 body
+      // 若 content-length 缺失则放弃（大小为 0，前端显示为空），不拖慢解析
+      await Promise.all(
+        parsed2.images.map(async (img) => {
+          try {
+            const r = await request(img.originUrl, {
+              ua: MOBILE_UA,
+              accept: "image/*",
+              referer: "https://www.xiaohongshu.com/",
+              timeout: 10000,
+              headOnly: true,
+            });
+            const len = parseInt(r.headers["content-length"] || "0", 10);
+            img.bytes = len > 0 ? len : 0;
+          } catch (e) {
+            img.bytes = 0;
+          }
+        })
+      );
 
       // 5. 保存历史记录（仅保存元信息，图片数据重新解析时再取）
       addHistoryRecord({
@@ -348,21 +362,24 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: false, error: "未解析到抖音作品数据，链接可能已失效" });
       }
 
-      // 探测每张原图真实大小（抖音图片 URL 无防盗链，直接 GET 拿 Content-Length）
-      for (const img of douyinData.images) {
-        try {
-          const r = await request(img.originUrl, {
-            ua: MOBILE_UA,
-            accept: "image/*",
-            referer: "https://www.douyin.com/",
-            timeout: 20000,
-          });
-          const len = parseInt(r.headers["content-length"] || "0", 10);
-          img.bytes = len > 0 ? len : (r.body ? r.body.length : 0);
-        } catch (e) {
-          img.bytes = 0;
-        }
-      }
+      // 探测每张原图大小：并发 + 只取响应头
+      await Promise.all(
+        douyinData.images.map(async (img) => {
+          try {
+            const r = await request(img.originUrl, {
+              ua: MOBILE_UA,
+              accept: "image/*",
+              referer: "https://www.douyin.com/",
+              timeout: 10000,
+              headOnly: true,
+            });
+            const len = parseInt(r.headers["content-length"] || "0", 10);
+            img.bytes = len > 0 ? len : 0;
+          } catch (e) {
+            img.bytes = 0;
+          }
+        })
+      );
 
       return json(res, 200, { ok: true, data: douyinData });
     }
