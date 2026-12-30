@@ -529,7 +529,8 @@ button.list-row { cursor: pointer; }
 
           <div class="list" style="padding: var(--space-4);">
             <textarea class="field" id="noteUrl" rows="3" placeholder="粘贴小红书分享链接（短链或长链均可，整段分享文字也能自动识别）"></textarea>
-            <div style="margin-top:var(--space-4); display:flex; justify-content:flex-end;">
+            <div style="margin-top:var(--space-4); display:flex; align-items:center; justify-content:space-between;">
+              <button class="btn btn--plain btn--small" id="btnClearInput">清空</button>
               <button class="btn btn--prominent" id="btnFetch">解析</button>
             </div>
           </div>
@@ -1029,6 +1030,11 @@ async function recallNote(noteId) {
 /* ---------- 事件绑定 ---------- */
 $("#btnFetch").addEventListener("click", fetchNote);
 $("#noteUrl").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) fetchNote(); });
+$("#btnClearInput").addEventListener("click", () => {
+  $("#noteUrl").value = "";
+  $("#noteUrl").focus();
+  clearStatus();
+});
 $("#btnDownloadAll").addEventListener("click", downloadAll);
 $("#btnClearHistory").addEventListener("click", clearHistory);
 $("#lbClose").addEventListener("click", closeLightbox);
