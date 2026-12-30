@@ -207,6 +207,114 @@ function request(targetUrl, options = {}) {
   });
 }
 
+// 探测图片文件大小（只取响应头，失败重试 1 次）
+async function probeImageSize(originUrl, referer) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await request(originUrl, {
+        ua: MOBILE_UA,
+        accept: "image/*",
+        referer: referer || "https://www.xiaohongshu.com/",
+        timeout: 10000,
+        headOnly: true,
+      });
+      const len = parseInt(r.headers["content-length"] || "0", 10);
+      if (len > 0) return len;
+      return 0;
+    } catch (e) {
+      if (attempt === 0) {
+        // 首次失败，等 300ms 重试
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+  }
+  return 0;
+}
+
+// 解析小红书笔记（核心逻辑），onProgress(stage, message, percent) 可选回调
+async function parseXhsNote(input, onProgress) {
+  const progress = onProgress || (() => {});
+
+  // 从整段分享文本里提取 URL
+  const m = input.match(/https?:\/\/[^\s"']+/);
+  if (m) input = m[0];
+
+  // 1. 若是短链，先展开
+  let noteUrl = input;
+  const isShort = /xhslink\.com|^(https?:\/\/)?(xhslink|r\.xhslink|www\.xhslink)/i.test(input);
+  if (isShort) {
+    progress("expand", "展开短链…", 15);
+    try {
+      const r = await request(input, { ua: MOBILE_UA, accept: "text/html" });
+      noteUrl = r.finalUrl || input;
+    } catch (e) {
+      return { error: "短链展开失败：" + e.message, status: 502 };
+    }
+  }
+
+  // 2. 提取 note_id 和 xsec_token
+  const noteId = extractNoteId(noteUrl);
+  const xsecToken = extractXsecToken(noteUrl);
+  if (!noteId) {
+    return { error: "无法识别笔记 ID", status: 400 };
+  }
+
+  // 3. 请求笔记页
+  progress("fetch", "获取笔记数据…", 35);
+  let pageUrl = noteUrl;
+  if (!xsecToken) {
+    pageUrl = `https://www.xiaohongshu.com/explore/${noteId}`;
+  }
+
+  let pageResult;
+  try {
+    pageResult = await request(pageUrl, {
+      ua: MOBILE_UA,
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    });
+  } catch (e) {
+    return { error: "获取笔记页失败：" + e.message, status: 502 };
+  }
+
+  if (pageResult.status !== 200) {
+    return { error: `笔记页返回 ${pageResult.status}（可能需要有效的 xsec_token）`, status: pageResult.status };
+  }
+
+  const html = pageResult.body.toString("utf8");
+
+  // 4. 解析出笔记数据
+  progress("parse", "解析图片列表…", 60);
+  const parsed2 = parseNoteData(html, noteId);
+  if (!parsed2) {
+    return {
+      error: "未解析到笔记数据。可能原因：xsec_token 缺失/过期，或该笔记需登录。请从 App 重新复制链接（含完整 token）后重试。",
+      status: 200,
+    };
+  }
+
+  // 4.5 探测每张原图文件大小
+  progress("size", `检测 ${parsed2.images.length} 张图片大小…`, 80);
+  await Promise.all(
+    parsed2.images.map(async (img) => {
+      img.bytes = await probeImageSize(img.originUrl, "https://www.xiaohongshu.com/");
+    })
+  );
+
+  // 5. 保存历史记录
+  addHistoryRecord({
+    noteId,
+    title: parsed2.title,
+    imageCount: parsed2.images.length,
+    firstThumb: parsed2.images[0] ? parsed2.images[0].thumb : "",
+    firstOriginUrl: parsed2.images[0] ? parsed2.images[0].originUrl : "",
+    sourceUrl: noteUrl,
+    createdAt: Date.now(),
+  });
+
+  progress("done", "解析完成", 100);
+  return { data: parsed2 };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
@@ -226,96 +334,50 @@ const server = http.createServer(async (req, res) => {
       let input = String(parsed.url || "").trim();
       if (!input) return json(res, 400, { ok: false, error: "缺少链接" });
 
-      // 从整段分享文本里提取 URL
-      const m = input.match(/https?:\/\/[^\s"']+/);
-      if (m) input = m[0];
-
-      // 1. 若是短链，先展开
-      let noteUrl = input;
-      const isShort = /xhslink\.com|^(https?:\/\/)?(xhslink|r\.xhslink|www\.xhslink)/i.test(input);
-      if (isShort) {
-        try {
-          const r = await request(input, { ua: MOBILE_UA, accept: "text/html" });
-          noteUrl = r.finalUrl || input;
-        } catch (e) {
-          return json(res, 502, { ok: false, error: "短链展开失败：" + e.message });
-        }
+      const result = await parseXhsNote(input);
+      if (result.error) {
+        return json(res, result.status || 200, { ok: false, error: result.error });
       }
+      return json(res, 200, { ok: true, data: result.data });
+    }
 
-      // 2. 提取 note_id 和 xsec_token
-      const noteId = extractNoteId(noteUrl);
-      const xsecToken = extractXsecToken(noteUrl);
-      if (!noteId) {
-        return json(res, 400, { ok: false, error: "无法识别笔记 ID" });
-      }
+    // ---- 解析笔记（SSE 流式，实时推送进度）----
+    if (pathname === "/api/parse-stream") {
+      const body = await readBody(req);
+      let parsed = {};
+      try { parsed = JSON.parse(body); } catch (e) {}
 
-      // 3. 用移动端 UA 请求笔记页，拿到内嵌数据
-      let pageUrl = noteUrl;
-      // 若链接里缺 xsec_token 但能识别 ID，直接访问 explore 路径（多数公开笔记可匿名访问）
-      if (!xsecToken) {
-        pageUrl = `https://www.xiaohongshu.com/explore/${noteId}`;
-      }
+      let input = String(parsed.url || "").trim();
+      if (!input) return json(res, 400, { ok: false, error: "缺少链接" });
 
-      let pageResult;
-      try {
-        pageResult = await request(pageUrl, {
-          ua: MOBILE_UA,
-          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        });
-      } catch (e) {
-        return json(res, 502, { ok: false, error: "获取笔记页失败：" + e.message });
-      }
-
-      if (pageResult.status !== 200) {
-        return json(res, pageResult.status, {
-          ok: false,
-          error: `笔记页返回 ${pageResult.status}（可能需要有效的 xsec_token）`,
-        });
-      }
-
-      const html = pageResult.body.toString("utf8");
-
-      // 4. 解析出笔记数据
-      const parsed2 = parseNoteData(html, noteId);
-      if (!parsed2) {
-        return json(res, 200, {
-          ok: false,
-          error: "未解析到笔记数据。可能原因：xsec_token 缺失/过期，或该笔记需登录。请从 App 重新复制链接（含完整 token）后重试。",
-        });
-      }
-
-      // 4.5 探测每张原图的文件大小：并发 + 只取响应头（headOnly），不下载 body
-      // 若 content-length 缺失则放弃（大小为 0，前端显示为空），不拖慢解析
-      await Promise.all(
-        parsed2.images.map(async (img) => {
-          try {
-            const r = await request(img.originUrl, {
-              ua: MOBILE_UA,
-              accept: "image/*",
-              referer: "https://www.xiaohongshu.com/",
-              timeout: 10000,
-              headOnly: true,
-            });
-            const len = parseInt(r.headers["content-length"] || "0", 10);
-            img.bytes = len > 0 ? len : 0;
-          } catch (e) {
-            img.bytes = 0;
-          }
-        })
-      );
-
-      // 5. 保存历史记录（仅保存元信息，图片数据重新解析时再取）
-      addHistoryRecord({
-        noteId,
-        title: parsed2.title,
-        imageCount: parsed2.images.length,
-        firstThumb: parsed2.images[0] ? parsed2.images[0].thumb : "",
-        firstOriginUrl: parsed2.images[0] ? parsed2.images[0].originUrl : "",
-        sourceUrl: noteUrl,
-        createdAt: Date.now(),
+      // 设置 SSE 响应头
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
       });
+      const send = (event, data) => {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
 
-      return json(res, 200, { ok: true, data: parsed2 });
+      send("progress", { stage: "start", message: "开始解析", percent: 5 });
+
+      try {
+        const result = await parseXhsNote(input, (stage, message, percent) => {
+          send("progress", { stage, message, percent });
+        });
+
+        if (result.error) {
+          send("error", { message: result.error });
+        } else {
+          send("done", { data: result.data });
+        }
+      } catch (e) {
+        send("error", { message: String(e && e.message || e) });
+      }
+      res.end();
+      return;
     }
 
     // ---- 解析抖音图文笔记 ----

@@ -453,6 +453,24 @@ button.list-row { cursor: pointer; }
 /* ---------- 进度 ---------- */
 .progress { display: none; color: var(--label-2); font-size: var(--text-footnote); margin: var(--space-2) 0; }
 .progress.show { display: block; }
+.progress-bar {
+  display: none;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-2);
+  overflow: hidden;
+  margin: var(--space-2) 0;
+}
+.progress-bar.show { display: block; }
+.progress-bar .progress-fill {
+  height: 100%;
+  background: var(--accent-fill);
+  border-radius: var(--radius-pill);
+  transition: width 0.3s var(--ease-sheet);
+  width: 0%;
+}
+.progress-text { color: var(--label-2); font-size: var(--text-footnote); }
 
 /* ---------- 空状态 ---------- */
 .empty {
@@ -517,6 +535,7 @@ button.list-row { cursor: pointer; }
           </div>
 
           <div class="banner" id="status"></div>
+          <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
           <div class="progress" id="progress">正在请求笔记数据…</div>
 
           <div id="resultArea" style="display:none;">
@@ -584,6 +603,19 @@ function setStatus(msg, type) {
 function clearStatus() { $("#status").className = "banner"; }
 function showProgress(on) { $("#progress").classList.toggle("show", on); }
 
+// 更新进度条和文字
+function updateProgress(percent, message) {
+  $("#progressBar").classList.add("show");
+  $("#progress").classList.add("show");
+  $("#progressFill").style.width = (percent || 0) + "%";
+  if (message) $("#progress").textContent = message;
+}
+function hideProgress() {
+  $("#progressBar").classList.remove("show");
+  $("#progress").classList.remove("show");
+  $("#progressFill").style.width = "0%";
+}
+
 /* ---------- 平台切换 ---------- */
 function switchPlatform(platform) {
   state.platform = platform;
@@ -640,33 +672,91 @@ function triggerDownload(blob, filename) {
 async function fetchNote() {
   const raw = $("#noteUrl").value.trim();
   if (!raw) { setStatus("请先粘贴链接", "error"); return; }
-  clearStatus(); showProgress(true);
+  clearStatus();
   const btn = $("#btnFetch"); btn.disabled = true;
   const originalText = btn.textContent;
   btn.textContent = "解析中…";
+  updateProgress(5, "开始解析…");
 
-  // 根据平台选择接口
-  const endpoint = state.platform === "douyin" ? "/api/parse-douyin" : "/api/parse";
+  // 小红书用 SSE 流式接口（实时进度），抖音暂用普通接口
+  const isDouyin = state.platform === "douyin";
+  const endpoint = isDouyin ? "/api/parse-douyin" : "/api/parse-stream";
 
   try {
-    const resp = await fetch(endpoint, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: raw }),
-    });
-    const result = await resp.json();
-    if (!result.ok) { setStatus("解析失败：" + (result.error || "未知错误"), "error"); return; }
-    const d = result.data;
-    if (!d.images || d.images.length === 0) { setStatus("没有可提取的图片", "error"); return; }
+    if (!isDouyin) {
+      // SSE 流式解析
+      const resp = await fetch(endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: raw }),
+      });
 
-    state.images = d.images;
-    state.title = d.title || "未命名";
-    state.noteId = d.noteId || "";
-    renderResult();
-    setStatus("解析成功，共 " + d.images.length + " 张原图", "success");
+      if (!resp.ok) {
+        setStatus("解析失败：" + resp.status, "error");
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        // 按 SSE 事件块分割
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop(); // 最后一段可能不完整
+
+        for (const block of blocks) {
+          const eventLine = block.split("\n").find((l) => l.startsWith("event:"));
+          const dataLine = block.split("\n").find((l) => l.startsWith("data:"));
+          if (!eventLine || !dataLine) continue;
+          const event = eventLine.slice(6).trim();
+          let data;
+          try { data = JSON.parse(dataLine.slice(5).trim()); } catch (e) { continue; }
+
+          if (event === "progress") {
+            updateProgress(data.percent, data.message);
+          } else if (event === "error") {
+            setStatus("解析失败：" + data.message, "error");
+          } else if (event === "done") {
+            const d = data.data;
+            if (!d.images || d.images.length === 0) {
+              setStatus("没有可提取的图片", "error");
+              return;
+            }
+            state.images = d.images;
+            state.title = d.title || "未命名";
+            state.noteId = d.noteId || "";
+            renderResult();
+            setStatus("解析成功，共 " + d.images.length + " 张原图", "success");
+          }
+        }
+      }
+    } else {
+      // 抖音普通接口
+      updateProgress(40, "解析抖音作品…");
+      const resp = await fetch(endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: raw }),
+      });
+      const result = await resp.json();
+      if (!result.ok) { setStatus("解析失败：" + (result.error || "未知错误"), "error"); return; }
+      const d = result.data;
+      if (!d.images || d.images.length === 0) { setStatus("没有可提取的图片", "error"); return; }
+      state.images = d.images;
+      state.title = d.title || "未命名";
+      state.noteId = d.noteId || "";
+      renderResult();
+      setStatus("解析成功，共 " + d.images.length + " 张原图", "success");
+    }
   } catch (e) {
     setStatus("请求出错：" + e.message, "error");
   } finally {
-    showProgress(false); btn.disabled = false; btn.textContent = originalText;
+    hideProgress();
+    btn.disabled = false;
+    btn.textContent = originalText;
   }
 }
 
@@ -920,7 +1010,7 @@ async function clearHistory() {
 
 async function recallNote(noteId) {
   switchView("parse");
-  clearStatus(); showProgress(true);
+  clearStatus(); updateProgress(40, "重新解析笔记…");
   try {
     const resp = await fetch("/api/recall?noteId=" + encodeURIComponent(noteId));
     const result = await resp.json();
@@ -932,7 +1022,7 @@ async function recallNote(noteId) {
   } catch (e) {
     setStatus("重新打开失败：" + e.message, "error");
   } finally {
-    showProgress(false);
+    hideProgress();
   }
 }
 
