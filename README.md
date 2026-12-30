@@ -27,6 +27,24 @@ Xiaohongshu's "long-press to save" only gives you 1080px compressed images (~200
 
 ---
 
+## 📖 About
+
+**What is this?** A self-hosted web tool that extracts the **true original images** from Xiaohongshu (小红书 / RedNote) notes — at full resolution, without the compression the official client silently applies.
+
+**Why does it exist?** Xiaohongshu's official "long-press to save" downloads a downscaled 1080px version (~200KB) regardless of the uploader's original. For anyone who needs the actual source image — for archiving, printing, design reference, or simply preserving detail — the compressed copy loses a lot. This tool bypasses that and fetches the original file straight from the CDN (commonly 2560px+, 3~15MB per image).
+
+**How is it different?** Most "note downloaders" are online services that require pasting links into someone else's server, raising privacy concerns and breaking often. This is:
+- 🔒 **Self-hosted** — runs entirely on your own machine / NAS / router, no third-party server sees your links or images
+- 🆓 **Free & open source** — no account, no payment, no limits
+- ⚡ **Fast** — parses in ~1.5s with a real-time progress bar
+- 🖥️ **Cross-platform** — Docker (x86 + ARM), Windows EXE, or raw Node.js
+
+**What it's NOT**: it does not download videos (cover images only), does not strip watermarks from live-photo video, and is not intended for bulk scraping.
+
+**Tech stack**: pure Node.js (zero npm dependencies) + vanilla HTML/CSS/JS. No frameworks, no database — history persists as a local JSON file.
+
+---
+
 ## ✨ Features
 
 - 🖼️ **Uncompressed originals** — full resolution, not 1080p compressed
